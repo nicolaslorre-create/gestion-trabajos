@@ -307,6 +307,18 @@ let todos=[], pagos=[], periodo='mes', balanceEgrData={}, balanceVarData=[];
 function fmt(n){if(!n||isNaN(n))return'$0';return'$'+Math.round(n).toLocaleString('es-AR');}
 function fmtK(n){if(!n||isNaN(n))return'$0';return'$'+Math.round(n).toLocaleString('es-AR');}
 
+// Parsea fechas evitando el bug UTC→local: si viene "YYYY-MM-DD" (columna `date` sin hora,
+// caso de pagos.fecha), Date la toma como medianoche UTC y en horarios negativos (AR, UTC-3)
+// el getMonth()/getFullYear() local corre el día 1 de cada mes al mes anterior.
+// Si viene con hora/zona (timestamptz, caso de trabajos.fecha), se parsea normal: ahí sí
+// representa un instante real y la conversión a local es correcta.
+function parseFechaLocal(fechaStr){
+  if(!fechaStr) return new Date(NaN);
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(fechaStr);
+  if(m) return new Date(+m[1],+m[2]-1,+m[3]);
+  return new Date(fechaStr);
+}
+
 function getPeriodoRange(){
   const now=new Date();
   if(periodo==='semana'){
@@ -323,7 +335,7 @@ function getPeriodoRange(){
 }
 
 function inPeriodo(iso){
-  const d=new Date(iso);
+  const d=parseFechaLocal(iso);
   const {from,to}=getPeriodoRange();
   return d>=from&&d<=to;
 }
@@ -391,7 +403,7 @@ function renderKPIs(){
 function renderMesAMes(){
   const meses={};
   pagos.forEach(p=>{
-    const d=new Date(p.fecha);
+    const d=parseFechaLocal(p.fecha);
     const key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
     if(!meses[key])meses[key]={label:d.toLocaleString('es-AR',{month:'short',year:'numeric'}),total:0,trabajoIds:new Set()};
     meses[key].total+=(p.monto||0);
@@ -653,7 +665,7 @@ function recalcTotal(){
   // Cobrado Laser Bahía = pagos del ledger recibidos en el mes que se está visualizando (egrMes/egrAnio),
   // no del mes calendario actual.
   const cobradoLB=pagos.filter(p=>{
-    const d=new Date(p.fecha);
+    const d=parseFechaLocal(p.fecha);
     return d.getMonth()===(egrMes-1)&&d.getFullYear()===egrAnio;
   }).reduce((a,p)=>a+(p.monto||0),0);
 
@@ -748,7 +760,7 @@ function renderBalance(){
   // Ingresos: pagos recibidos este mes (ledger), independiente del estado del trabajo
   const mesActual=now.getMonth(), anioActual=now.getFullYear();
   const pagosMes=pagos.filter(p=>{
-    const d=new Date(p.fecha);
+    const d=parseFechaLocal(p.fecha);
     return d.getMonth()===mesActual&&d.getFullYear()===anioActual;
   });
   const totalCobrado=pagosMes.reduce((a,p)=>a+(p.monto||0),0);
