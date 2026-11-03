@@ -947,10 +947,8 @@ async function guardarTarea(){
       if(cN){clienteId=cN.id;clientes.push(cN);}
     }
   }
-  const maxNum=tareas.reduce((m,t)=>Math.max(m,parseInt(t.numero||'0')),0);
-  const numero=String(maxNum+1).padStart(5,'0');
   const {data,error}=await sb.from('trabajos').insert({
-    numero,estado:'pendiente',descripcion:desc,cliente_id:clienteId,
+    estado:'pendiente',descripcion:desc,cliente_id:clienteId,
     detalles,material_id:matId||null,proceso_ids:procs.length?procs:null,
     medidas,ancho_cm:ancho||null,alto_cm:alto||null,
     cantidad:qty,precio_unit:precio,sena,gastos_extra:extra,total,saldo,
@@ -962,7 +960,7 @@ async function guardarTarea(){
   if(sena>0)await registrarPagoDelta(data.id,sena,data.fecha);
   tareas.unshift(data);
   closeModal('nuevo');renderTabla();updateStats();
-  showToast('Tarea '+numero+' creada');
+  showToast('Tarea '+data.numero+' creada');
 }
 
 
