@@ -347,12 +347,29 @@ function setPeriodo(p,btn){
   renderAll();
 }
 
+// Trae TODOS los pagos paginando: Supabase corta en 1000 filas por request, sin error.
+// El order es obligatorio: sin orden fijo, paginar puede saltear o repetir filas.
+async function fetchTodosPagos(){
+  const PAGE=1000;
+  let acumulado=[], desde=0;
+  while(true){
+    const {data,error}=await sb.from('pagos').select('*')
+      .order('created_at',{ascending:true}).order('id',{ascending:true})
+      .range(desde,desde+PAGE-1);
+    if(error) return {data:null,error};
+    if(!data.length) break;
+    acumulado=acumulado.concat(data);
+    desde+=data.length;
+  }
+  return {data:acumulado,error:null};
+}
+
 async function cargar(){
   const now=new Date();
   const mes=now.getMonth()+1, anio=now.getFullYear();
   const [{data:t,error},{data:pg,error:errorPg},{data:egr},{data:vars}]=await Promise.all([
     sb.from('trabajos').select('*, clientes(nombre), materiales!trabajos_material_id_fkey(nombre)').eq('archivado',false),
-    sb.from('pagos').select('*'),
+    fetchTodosPagos(),
     sb.from('egresos').select('*').eq('mes',mes).eq('anio',anio),
     sb.from('egresos_variables').select('*').eq('mes',mes).eq('anio',anio)
   ]);
