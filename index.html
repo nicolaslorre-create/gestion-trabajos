@@ -208,7 +208,7 @@ tbody tr:last-child td{border-bottom:none}
   <div class="brand">
     <div class="brand-icon"><i class="ti ti-bolt"></i></div>
     <span class="brand-name">Gestión de Trabajos</span>
-    <span class="brand-badge">v7.1</span>
+    <span class="brand-badge">v7.2</span>
   </div>
   <div class="topbar-right">
     <a id="nav-finanzas" href="finanzas.html" style="display:flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--bd);border-radius:var(--r);font-size:13px;color:var(--tx2);text-decoration:none;background:var(--s2);font-family:'DM Sans',sans-serif"><i class="ti ti-chart-bar" style="font-size:15px"></i>Finanzas</a>
@@ -456,9 +456,32 @@ function getProcesos(){ return [...document.querySelectorAll('.proc-chip.selecte
 function resetProcesos(){ document.querySelectorAll('.proc-chip').forEach(c=>c.classList.remove('selected')); }
 
 // ── DATOS ─────────────────────────────────────────────
+// Pagina cualquier query: Supabase corta en 1000 filas por request, sin error.
+// buildQuery debe devolver la query YA con order fijo y con `id` como último desempate:
+// sin orden total, paginar puede saltear o repetir filas (ej. filas con el mismo timestamp).
+async function fetchAllPaginado(buildQuery){
+  const PAGE=1000;
+  let acumulado=[], desde=0;
+  while(true){
+    const {data,error}=await buildQuery().range(desde,desde+PAGE-1);
+    if(error) return {data:null,error};
+    if(!data.length) break;
+    acumulado=acumulado.concat(data);
+    desde+=data.length;
+  }
+  return {data:acumulado,error:null};
+}
+
+function fetchTodosTrabajos(){
+  return fetchAllPaginado(()=>sb.from('trabajos')
+    .select('*, clientes(nombre,telefono), materiales!trabajos_material_id_fkey(nombre,espesor)')
+    .eq('archivado',false)
+    .order('fecha',{ascending:false}).order('id',{ascending:true}));
+}
+
 async function cargarTodo(){
   const [{data:t,error:e1},{data:c,error:e2},{data:m,error:e3},{data:p,error:e4},{data:mq,error:e5},cfg]=await Promise.all([
-    sb.from('trabajos').select('*, clientes(nombre,telefono), materiales!trabajos_material_id_fkey(nombre,espesor)').eq('archivado',false).order('fecha',{ascending:false}),
+    fetchTodosTrabajos(),
     sb.from('clientes').select('id,nombre,telefono,cuit').order('nombre'),
     sb.from('materiales').select('*').eq('activo',true).order('categoria').order('nombre').order('espesor'),
     sb.from('procesos').select('*').eq('activo',true).order('orden'),
@@ -649,8 +672,11 @@ document.addEventListener('click',()=>document.getElementById('dropdown').classL
 // ── LEDGER DE PAGOS ───────────────────────────────────
 // Inserta en `pagos` solo el DELTA recibido (nunca el acumulado),
 // para que sumar la tabla dé el total real cobrado sin duplicar.
+// El delta puede ser negativo: es un ajuste cuando se corrige a la baja
+// una seña/total ya cobrado, para que el ledger no quede desincronizado
+// con `trabajos.sena`. Solo se bloquea el caso 0 (sin cambio real).
 async function registrarPagoDelta(trabajoId,monto,fecha){
-  if(!monto||monto<=0)return;
+  if(!monto)return;
   const {error}=await sb.from('pagos').insert({trabajo_id:trabajoId,monto,fecha:fecha||undefined});
   if(error)console.error('Error registrando pago en ledger:',error.message);
 }
@@ -1015,7 +1041,8 @@ async function guardarEdicion(){
   const {error}=await sb.from('trabajos').update(updates).eq('id',editTareaId);
   btn.disabled=false;
   if(error){showToast('Error: '+error.message,true);return;}
-  if(sena>senaVieja)await registrarPagoDelta(editTareaId,sena-senaVieja);
+  const deltaSena=sena-senaVieja;
+  if(deltaSena!==0)await registrarPagoDelta(editTareaId,deltaSena);
   Object.assign(t,updates);
   closeModal('edit');
   renderTabla();updateStats();
@@ -1070,7 +1097,8 @@ async function guardarBsheet(){
   }).eq('id',bsheetId);
   btn.disabled=false;
   if(error){showToast('Error: '+error.message,true);return;}
-  if(sena>senaVieja)await registrarPagoDelta(bsheetId,sena-senaVieja);
+  const deltaSena=sena-senaVieja;
+  if(deltaSena!==0)await registrarPagoDelta(bsheetId,deltaSena);
   Object.assign(t,{cantidad:qty,precio_unit:precio,sena,gastos_extra:extra,total,saldo});
   closeBsheet();
   renderTabla();updateStats();
